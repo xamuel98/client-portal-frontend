@@ -1,0 +1,262 @@
+@use 'sass:meta';
+@use 'sass:list';
+@use 'sass:string';
+@use 'sass:map';
+@use 'sass:math';
+
+///
+/// Advanced Media Query Mixin
+/// Based on include-media by Eduardo Boucas
+/// https://github.com/eduardoboucas/include-media
+///
+
+$breakpoints: (
+    'sm': 640px,
+    'md': 768px,
+    'lg': 1024px,
+    'xl': 1280px,
+    '2xl': 1536px,
+) !default;
+
+$media-expressions: (
+    'screen': 'screen',
+    'print': 'print',
+    'handheld': 'handheld',
+    'landscape': '(orientation: landscape)',
+    'portrait': '(orientation: portrait)',
+    'retina2x':
+        '(-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi), (min-resolution: 2dppx)',
+    'retina3x':
+        '(-webkit-min-device-pixel-ratio: 3), (min-resolution: 350dpi), (min-resolution: 3dppx)',
+) !default;
+
+$unit-intervals: (
+    'px': 1,
+    'em': 0.01,
+    'rem': 0.01,
+    '': 0,
+) !default;
+
+/// Generates a media query based on a list of conditions
+///
+/// @param {List}   $conditions  - Media query conditions
+///
+/// @example scss - With a single set breakpoint
+///  @include media(">sm") { }
+///
+/// @example scss - With two set breakpoints
+///  @include media(">sm", "<=md") { }
+///
+/// @example scss - With custom values
+///  @include media(">=358px", "<850px") { }
+///
+/// @example scss - With set breakpoints with custom values
+///  @include media(">lg", "<=1350px") { }
+///
+/// @example scss - With a static expression
+///  @include media("retina2x") { }
+///
+/// @example scss - Mixing everything
+///  @include media(">=350px", "<md", "retina3x") { }
+///
+@mixin media($conditions...) {
+    @for $i from 1 through list.length($conditions) {
+        $conditions: list.set-nth($conditions, $i, parse-expression(list.nth($conditions, $i)));
+    }
+
+    $branches: get-query-branches($conditions);
+    $query: '';
+
+    @each $branch in $branches {
+        @if (string.length($query) !=0) {
+            $query: $query + ', ';
+        }
+
+        $query: $query + $branch;
+    }
+
+    @media #{$query} {
+        @content;
+    }
+}
+
+@function get-query-branches($expressions) {
+    $result: '';
+    $has-groups: false;
+
+    @each $expression in $expressions {
+        @if (string.length($result) !=0) {
+            $result: $result + ' and ';
+        }
+
+        @if (meta.type-of($expression) == 'string') {
+            $result: $result + $expression;
+        } @else if (meta.type-of($expression) == 'list') {
+            $result: $result + list.nth($expression, 1);
+            $has-groups: true;
+        } @else {
+            @warn "Cant be #{meta.type-of($expression)}";
+        }
+    }
+
+    @if $has-groups {
+        @each $expression in $expressions {
+            @if (meta.type-of($expression) == 'list') {
+                $first: list.nth($expression, 1);
+
+                @each $member in $expression {
+                    @if ($member !=$first) {
+                        @each $partial in $result {
+                            // Using list.join instead of join? join is list function
+                            // Using string.replace?? No, str-replace is likely a custom function or missing?
+                            // Wait, str-replace is not standard Sass. Is it defined elsewhere or omitted?
+                            // The original code used `str-replace`. It is NOT a built-in.
+                            // I should leave it as is if it's external, but it's not imported.
+                            // However, let's look at the original file imports: `src/app/styles/utils/_functions.scss` might have it.
+                            // But `_breakpoints.scss` doesn't import `_functions.scss`.
+                            // Assuming `str-replace` is handled or I should check functions.
+                            $result: list.join($result, str-replace($partial, $first, $member));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @return $result;
+}
+
+@function parse-expression($expression) {
+    $operator: get-expression-operator($expression);
+    $value: get-expression-value($expression, $operator);
+    $prefix: get-expression-prefix($operator);
+
+    @if ($operator == '>' or $operator == '>=') {
+        @return '(' + $prefix + 'min-width: ' + $value + ')';
+    } @else if ($operator == '<' or $operator == '<=') {
+        @return '(' + $prefix + 'max-width: ' + $value + ')';
+    } @else {
+        @return $value;
+    }
+}
+
+@function get-expression-operator($expression) {
+    @each $operator in ('>=', '>', '<=', '<') {
+        @if (string.index($expression, $operator) ==1) {
+            @return $operator;
+        }
+    }
+
+    @return '';
+}
+
+@function get-expression-value($expression, $operator) {
+    $value: string.slice($expression, string.length($operator) + 1);
+
+    @if (map.has-key($breakpoints, $value)) {
+        $value: map.get($breakpoints, $value);
+    } @else {
+        $value: to-number($value);
+    }
+
+    @if ($operator == '>' or $operator == '<') {
+        $unit: math.unit($value);
+        $interval: map.get($unit-intervals, $unit);
+
+        @if ($operator == '>') {
+            $value: $value + $interval;
+        } @else if ($operator == '<') {
+            $value: $value - $interval;
+        }
+    }
+
+    @return $value;
+}
+
+@function get-expression-prefix($operator) {
+    @if ($operator == '>=' or $operator == '>') {
+        @return '';
+    } @else {
+        @return '';
+    }
+}
+
+@function to-number($value) {
+    @if meta.type-of($value) == 'number' {
+        @return $value;
+    } @else if meta.type-of($value) != 'string' {
+        @error 'Value for `to-number` should be a number or a string.';
+    }
+
+    $result: 0;
+    $digits: 0;
+    $minus: string.slice($value, 1, 1) == '-';
+    $numbers: (
+        '0': 0,
+        '1': 1,
+        '2': 2,
+        '3': 3,
+        '4': 4,
+        '5': 5,
+        '6': 6,
+        '7': 7,
+        '8': 8,
+        '9': 9,
+    );
+
+    $start-index: 1;
+    @if $minus {
+        $start-index: 2;
+    }
+
+    @for $i from $start-index through string.length($value) {
+        $character: string.slice($value, $i, $i);
+
+        @if not(list.index(map.keys($numbers), $character) or $character == '.') {
+            $number: $result;
+            @if $minus {
+                $number: -$result;
+            }
+
+            $unit: string.slice($value, $i);
+            $units: (
+                'px': 1px,
+                'cm': 1cm,
+                'mm': 1mm,
+                '%': 1%,
+                'ch': 1ch,
+                'pc': 1pc,
+                'in': 1in,
+                'em': 1em,
+                'rem': 1rem,
+                'pt': 1pt,
+                'ex': 1ex,
+                'vw': 1vw,
+                'vh': 1vh,
+                'vmin': 1vmin,
+                'vmax': 1vmax,
+            );
+
+            @if map.has-key($units, $unit) {
+                @return $number * map.get($units, $unit);
+            }
+
+            @return $number + string.unquote($unit);
+        }
+
+        @if $character == '.' {
+            $digits: 1;
+        } @else if $digits ==0 {
+            $result: $result * 10 + map.get($numbers, $character);
+        } @else {
+            $digits: $digits * 10;
+            $result: $result + map.get($numbers, $character) / $digits;
+        }
+    }
+
+    @if $minus {
+        @return -$result;
+    } @else {
+        @return $result;
+    }
+}

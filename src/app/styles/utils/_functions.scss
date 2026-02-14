@@ -1,0 +1,56 @@
+@use "sass:math";
+
+/// Converts pixels to rems
+/// @param {Number} $pixels - Value in pixels
+/// @return {String} Value in rems
+@function rem($pixels) {
+    @if math.is-unitless($pixels) {
+        @return math.div($pixels, 16) * 1rem;
+    }
+
+    @return math.div($pixels, 16px) * 1rem;
+}
+
+/// Generates a fluid value using clamp() that scales between a minimum and maximum size
+/// based on the viewport width.
+/// @param {Number} $min-size - Minimum size (px)
+/// @param {Number} $max-size - Maximum size (px)
+/// @param {Number} $min-breakpoint - Viewport width where scaling starts (default: 375px)
+/// @param {Number} $max-breakpoint - Viewport width where scaling ends (default: 1440px)
+/// @return {String} clamp() function
+/// @example scss
+///   font-size: fluid(16px, 24px);
+///
+@function fluid($min-size, $max-size, $min-breakpoint: 375px, $max-breakpoint: 1440px) {
+    $slope: math.div($max-size - $min-size, $max-breakpoint - $min-breakpoint);
+    $slope-to-unit: $slope * 100;
+    $intercept-rem: rem($min-size - $slope * $min-breakpoint);
+    $min-rem: rem($min-size);
+    $max-rem: rem($max-size);
+
+    @return clamp(#{$min-rem}, #{$slope-to-unit}vw + #{$intercept-rem}, #{$max-rem});
+}
+
+/// Manages z-index layers to avoid magic numbers
+/// @param {String} $layer - Layer name
+/// @return {Number} z-index value
+@function z($layer) {
+    $z-layers: (
+        'cursor': 9999,
+        'modal': 1000,
+        'dropdown': 500,
+        'block': 54,
+        'header': 50,
+        'default': 1,
+        'below': -1
+    );
+
+@if map-has-key($z-layers, $layer) {
+    @return map-get($z-layers, $layer);
+}
+
+@else {
+    @warn "No layer found for `#{$layer}` in $z-layers map.";
+    @return 1;
+}
+}
